@@ -5,6 +5,11 @@ import type { ChatMessage } from "@/lib/types";
 
 export const runtime = "nodejs";
 
+/** Generous enough for a real question, small enough to bound the token bill. */
+const MAX_QUESTION_CHARS = 4000;
+/** buildPrompt only uses the last 6 turns; no reason to accept more. */
+const MAX_HISTORY_TURNS = 6;
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ botId: string }> }
@@ -20,17 +25,26 @@ export async function POST(
 
   const question = optionalString(body, "question");
   const history: ChatMessage[] = Array.isArray(body.history)
-    ? (body.history as ChatMessage[]).filter(
-        (m): m is ChatMessage =>
-          typeof m === "object" &&
-          m !== null &&
-          (m.role === "user" || m.role === "assistant") &&
-          typeof m.content === "string"
-      )
+    ? (body.history as ChatMessage[])
+        .filter(
+          (m): m is ChatMessage =>
+            typeof m === "object" &&
+            m !== null &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string"
+        )
+        .slice(-MAX_HISTORY_TURNS)
+        .map((m) => ({ ...m, content: m.content.slice(0, MAX_QUESTION_CHARS) }))
     : [];
 
   if (!question) {
     return NextResponse.json({ error: "question is required" }, { status: 400 });
+  }
+  if (question.length > MAX_QUESTION_CHARS) {
+    return NextResponse.json(
+      { error: `question must be ${MAX_QUESTION_CHARS} characters or fewer` },
+      { status: 413 }
+    );
   }
 
   try {
