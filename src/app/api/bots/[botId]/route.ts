@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { optionalString, readJsonObject } from "@/lib/http";
 import { vectorStore } from "@/lib/vectorStore";
 import type { Bot } from "@/lib/types";
 
@@ -24,7 +25,13 @@ export async function PATCH(
   { params }: { params: Promise<{ botId: string }> }
 ) {
   const { botId } = await params;
-  const body = await request.json();
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json(
+      { error: "Request body must be a JSON object" },
+      { status: 400 }
+    );
+  }
 
   const existing = db.prepare(`SELECT * FROM bots WHERE id = ?`).get(botId) as
     | Bot
@@ -33,13 +40,15 @@ export async function PATCH(
     return NextResponse.json({ error: "Bot not found" }, { status: 404 });
   }
 
-  const name = (body.name as string | undefined)?.trim() ?? existing.name;
+  // A PATCH omits what it does not change, so an absent or unusable field
+  // falls back to the stored value rather than being blanked.
+  const name = optionalString(body, "name") ?? existing.name;
   const systemPrompt =
-    (body.systemPrompt as string | undefined) ?? existing.system_prompt;
+    optionalString(body, "systemPrompt") ?? existing.system_prompt;
   const welcomeMessage =
-    (body.welcomeMessage as string | undefined) ?? existing.welcome_message;
+    optionalString(body, "welcomeMessage") ?? existing.welcome_message;
   const primaryColor =
-    (body.primaryColor as string | undefined) ?? existing.primary_color;
+    optionalString(body, "primaryColor") ?? existing.primary_color;
 
   db.prepare(
     `UPDATE bots SET name = ?, system_prompt = ?, welcome_message = ?, primary_color = ? WHERE id = ?`
