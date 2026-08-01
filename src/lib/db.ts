@@ -14,6 +14,11 @@ declare global {
 function createDb() {
   const db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");
+  // SQLite defaults foreign_keys to OFF, per connection. Without this the
+  // ON DELETE CASCADE clauses declared below are inert: deleting a bot left
+  // its documents and chunk embeddings orphaned in the file forever, and a
+  // row could be inserted referencing a bot that does not exist.
+  db.pragma("foreign_keys = ON");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS bots (
