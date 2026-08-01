@@ -27,13 +27,29 @@ export async function embedText(
   return result.embedding.values;
 }
 
-/** Embeds sequentially with a small delay to stay under Gemini free-tier RPM limits. */
+/**
+ * Embeds sequentially, spacing requests to stay under Gemini free-tier RPM
+ * limits.
+ *
+ * The free tier allows roughly 100 embedding requests/minute, so consecutive
+ * calls need ~600ms between them; 650ms leaves a little headroom for clock
+ * and network jitter. On a paid key this pacing is pure latency - set
+ * GEMINI_EMBED_DELAY_MS=0 to remove it, or any millisecond value to retune.
+ */
+const EMBED_DELAY_MS = Number(process.env.GEMINI_EMBED_DELAY_MS ?? 650);
+
 export async function embedBatch(
   texts: string[],
   taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY" = "RETRIEVAL_DOCUMENT"
 ): Promise<number[][]> {
+  const delay = Number.isFinite(EMBED_DELAY_MS) ? Math.max(0, EMBED_DELAY_MS) : 100;
   const results: number[][] = [];
-  for (const text of texts) {
+  for (const [i, text] of texts.entries()) {
+    // Not before the first call, and not after the last: the delay only has to
+    // separate consecutive requests.
+    if (i > 0 && delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
     results.push(await embedText(text, taskType));
   }
   return results;
