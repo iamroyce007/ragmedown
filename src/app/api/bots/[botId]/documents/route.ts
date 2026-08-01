@@ -21,6 +21,12 @@ export async function GET(
   { params }: { params: Promise<{ botId: string }> }
 ) {
   const { botId } = await params;
+
+  const bot = db.prepare(`SELECT id FROM bots WHERE id = ?`).get(botId);
+  if (!bot) {
+    return NextResponse.json({ error: "Bot not found" }, { status: 404 });
+  }
+
   const documents = db
     .prepare(`SELECT * FROM documents WHERE bot_id = ? ORDER BY created_at DESC`)
     .all(botId) as DocumentRow[];
