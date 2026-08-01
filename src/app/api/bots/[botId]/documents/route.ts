@@ -7,6 +7,15 @@ import type { DocumentRow } from "@/lib/types";
 
 export const runtime = "nodejs";
 
+/**
+ * Upload ceiling. The whole file is read into a Buffer before extraction, so
+ * without a limit a single large upload is an out-of-memory kill for the
+ * server process - and this route needs no authentication to reach.
+ * Override with RAGMEDOWN_MAX_UPLOAD_MB.
+ */
+const MAX_UPLOAD_MB = Math.max(1, Number(process.env.RAGMEDOWN_MAX_UPLOAD_MB ?? 20) || 20);
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ botId: string }> }
@@ -42,6 +51,17 @@ export async function POST(
         error: `Unsupported file type ".${ext}". Supported: ${SUPPORTED_EXTENSIONS.join(", ")}`,
       },
       { status: 400 }
+    );
+  }
+
+  // Checked before arrayBuffer(), so an oversized upload is rejected without
+  // ever being materialised in memory.
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      {
+        error: `File is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${MAX_UPLOAD_MB} MB.`,
+      },
+      { status: 413 }
     );
   }
 
