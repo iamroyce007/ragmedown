@@ -9,8 +9,12 @@ export interface ChunkOptions {
  * `chunkSize` while preserving natural breakpoints where possible.
  */
 export function chunkText(text: string, opts: ChunkOptions = {}): string[] {
-  const chunkSize = opts.chunkSize ?? 1000;
-  const overlap = opts.overlap ?? 150;
+  const chunkSize = Math.max(1, opts.chunkSize ?? 1000);
+  // The hard-slice loop below steps by (chunkSize - overlap). An overlap at or
+  // above chunkSize makes that stride zero or negative, so the loop never
+  // advances: it appends slices until the process runs out of memory. Clamp to
+  // a stride of at least one character.
+  const overlap = Math.max(0, Math.min(opts.overlap ?? 150, chunkSize - 1));
 
   const normalized = text.replace(/\r\n/g, "\n").trim();
   if (!normalized) return [];
