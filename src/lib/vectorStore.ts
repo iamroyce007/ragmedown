@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
+import { cosineSimilarity, fromBuffer, toBuffer } from "./embedding";
 import type { ScoredChunk } from "./types";
 
 /**
@@ -16,38 +17,6 @@ export interface VectorStore {
   search(botId: string, queryEmbedding: number[], topK: number): ScoredChunk[];
   deleteByDocument(documentId: string): void;
   deleteByBot(botId: string): void;
-}
-
-function toBuffer(vec: number[]): Buffer {
-  return Buffer.from(new Float32Array(vec).buffer);
-}
-
-function fromBuffer(buf: Buffer): Float32Array {
-  return new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
-}
-
-function cosineSimilarity(a: Float32Array, b: number[]): number {
-  // Cosine similarity is only defined for equal-length vectors. The loop ran
-  // to b.length and indexed a[i] regardless: a stored vector shorter than the
-  // query gave a[i] === undefined, so dot/na became NaN and the chunk sorted
-  // unpredictably instead of being rejected. A stored vector *longer* than the
-  // query was worse - no NaN, but na was summed over only part of the vector,
-  // producing a wrong norm and a silently inflated score.
-  //
-  // Dimensions diverge in practice when GEMINI_EMBEDDING_MODEL is changed
-  // after documents have already been ingested.
-  if (a.length !== b.length) return 0;
-
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < b.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  if (na === 0 || nb === 0) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
 class SqliteVectorStore implements VectorStore {
