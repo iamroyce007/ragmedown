@@ -27,6 +27,17 @@ function fromBuffer(buf: Buffer): Float32Array {
 }
 
 function cosineSimilarity(a: Float32Array, b: number[]): number {
+  // Cosine similarity is only defined for equal-length vectors. The loop ran
+  // to b.length and indexed a[i] regardless: a stored vector shorter than the
+  // query gave a[i] === undefined, so dot/na became NaN and the chunk sorted
+  // unpredictably instead of being rejected. A stored vector *longer* than the
+  // query was worse - no NaN, but na was summed over only part of the vector,
+  // producing a wrong norm and a silently inflated score.
+  //
+  // Dimensions diverge in practice when GEMINI_EMBEDDING_MODEL is changed
+  // after documents have already been ingested.
+  if (a.length !== b.length) return 0;
+
   let dot = 0;
   let na = 0;
   let nb = 0;
