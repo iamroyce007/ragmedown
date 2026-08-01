@@ -1,15 +1,48 @@
 import mammoth from "mammoth";
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+/**
+ * Decode HTML entities in a single pass.
+ *
+ * Sequential `.replace()` calls could not do this correctly: expanding
+ * `&amp;` before `&lt;` meant the literal text "&lt;" - written in the
+ * source as "&amp;lt;" - decoded twice and came out as "<". Whatever order
+ * they run in, one entity is always re-scanned as part of another's output.
+ * Matching each entity once and mapping it directly has no such ordering.
+ *
+ * An unrecognised entity is left as written rather than dropped: it is more
+ * useful in the indexed text than a hole is.
+ */
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (match, body: string) => {
+    if (body.startsWith("#")) {
+      const hex = body[1] === "x" || body[1] === "X";
+      const code = parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
+      if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return match;
+      return String.fromCodePoint(code);
+    }
+    return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+  });
+}
+
 function stripHtml(html: string): string {
-  return html
+  const withoutTags = html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+    .replace(/<[^>]+>/g, " ");
+
+  // Entities are decoded after the tags are gone, so "&lt;script&gt;" in the
+  // document text can never turn into a tag this function then strips.
+  return decodeEntities(withoutTags)
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
