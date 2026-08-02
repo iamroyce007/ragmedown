@@ -3,6 +3,17 @@ import { embedText, streamChat } from "./gemini";
 import { vectorStore } from "./vectorStore";
 import type { Bot, ChatMessage, ScoredChunk } from "./types";
 
+/**
+ * The sources payload is written ahead of the answer on the same stream, as
+ * `MARKER<json>\n`.
+ *
+ * A newline ends it rather than a second marker. The payload carries excerpts
+ * of the user's own documents, so a document containing the marker text closed
+ * the prefix early: the JSON was cut mid-string and failed to parse, the answer
+ * lost its citations, and the tail of the payload was rendered to the reader as
+ * part of the reply. `JSON.stringify` escapes a literal newline to a two-character
+ * `\n`, so no excerpt can produce the terminator no matter what it contains.
+ */
 const SOURCES_MARKER = "__RAGMEDOWN_SOURCES__";
 
 export function encodeSourcesPrefix(sources: ScoredChunk[]): string {
@@ -13,7 +24,7 @@ export function encodeSourcesPrefix(sources: ScoredChunk[]): string {
     score: Math.round(s.score * 1000) / 1000,
     excerpt: s.content.slice(0, 200),
   }));
-  return `${SOURCES_MARKER}${JSON.stringify(payload)}${SOURCES_MARKER}\n`;
+  return `${SOURCES_MARKER}${JSON.stringify(payload)}\n`;
 }
 
 export interface DecodedSource {
@@ -29,10 +40,10 @@ export function splitSourcesPrefix(raw: string): {
   rest: string;
 } {
   if (!raw.startsWith(SOURCES_MARKER)) return { sources: [], rest: raw };
-  const secondIdx = raw.indexOf(SOURCES_MARKER, SOURCES_MARKER.length);
-  if (secondIdx === -1) return { sources: [], rest: raw };
-  const json = raw.slice(SOURCES_MARKER.length, secondIdx);
-  const rest = raw.slice(secondIdx + SOURCES_MARKER.length + 1);
+  const end = raw.indexOf("\n", SOURCES_MARKER.length);
+  if (end === -1) return { sources: [], rest: "" };
+  const json = raw.slice(SOURCES_MARKER.length, end);
+  const rest = raw.slice(end + 1);
   try {
     return { sources: JSON.parse(json), rest };
   } catch {

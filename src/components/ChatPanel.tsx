@@ -64,16 +64,19 @@ export default function ChatPanel({
 
         let visible = full;
         if (!sourcesParsed && full.startsWith(SOURCES_MARKER)) {
-          const secondIdx = full.indexOf(SOURCES_MARKER, SOURCES_MARKER.length);
-          if (secondIdx !== -1) {
-            const json = full.slice(SOURCES_MARKER.length, secondIdx);
+          // The prefix ends at the first newline. Looking for a second marker
+          // instead let a document that quoted the marker text close it early,
+          // which broke the JSON and spilled the remains of it into the reply.
+          const end = full.indexOf("\n", SOURCES_MARKER.length);
+          if (end !== -1) {
+            const json = full.slice(SOURCES_MARKER.length, end);
             try {
               sources = JSON.parse(json);
             } catch {
               sources = [];
             }
             sourcesParsed = true;
-            full = full.slice(secondIdx + SOURCES_MARKER.length + 1);
+            full = full.slice(end + 1);
             visible = full;
           } else {
             visible = "";
