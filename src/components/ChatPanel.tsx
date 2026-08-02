@@ -5,12 +5,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
+import { splitSourcesPrefix, type DecodedSource } from "@/lib/sourcesPrefix";
 import type { ChatMessage } from "@/lib/types";
 
-const SOURCES_MARKER = "__RAGMEDOWN_SOURCES__";
-
 interface DisplayMessage extends ChatMessage {
-  sources?: { filename?: string; score: number; excerpt: string }[];
+  sources?: DecodedSource[];
 }
 
 export default function ChatPanel({
@@ -62,27 +61,18 @@ export default function ChatPanel({
         if (done) break;
         full += decoder.decode(value, { stream: true });
 
+        // Once the prefix has been consumed, `full` holds answer text alone
+        // and must not be re-examined - an answer that happened to open with
+        // the marker would otherwise be mistaken for a second prefix.
         let visible = full;
-        if (!sourcesParsed && full.startsWith(SOURCES_MARKER)) {
-          // The prefix ends at the first newline. Looking for a second marker
-          // instead let a document that quoted the marker text close it early,
-          // which broke the JSON and spilled the remains of it into the reply.
-          const end = full.indexOf("\n", SOURCES_MARKER.length);
-          if (end !== -1) {
-            const json = full.slice(SOURCES_MARKER.length, end);
-            try {
-              sources = JSON.parse(json);
-            } catch {
-              sources = [];
-            }
+        if (!sourcesParsed) {
+          const split = splitSourcesPrefix(full);
+          visible = split.rest;
+          if (split.complete) {
+            sources = split.sources;
             sourcesParsed = true;
-            full = full.slice(end + 1);
-            visible = full;
-          } else {
-            visible = "";
+            full = split.rest;
           }
-        } else if (sourcesParsed) {
-          visible = full;
         }
 
         setMessages((m) => {
