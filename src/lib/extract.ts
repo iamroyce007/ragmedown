@@ -48,11 +48,74 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+/**
+ * Split CSV into records, honouring RFC 4180 quoting.
+ *
+ * Splitting on newlines and then on commas treated both characters as
+ * structural wherever they appeared, but inside a quoted field they are
+ * ordinary text. A cell like "Smith, John" became two cells, and a cell
+ * holding a line break ended the record in the middle of itself and started
+ * a phantom one - so a spreadsheet with any prose in it was indexed as rows
+ * that never existed, with the columns after the quote shifted out of place.
+ *
+ * A single pass over the characters, tracking whether it is inside quotes, is
+ * the whole of the fix. It also unwraps the surrounding quotes and turns a
+ * doubled "" back into one quote, neither of which belongs in indexed text.
+ */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+
+  const endField = () => {
+    row.push(field);
+    field = "";
+  };
+  const endRow = () => {
+    endField();
+    rows.push(row);
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (quoted) {
+      if (char !== '"') {
+        field += char;
+      } else if (text[i + 1] === '"') {
+        field += '"'; // an escaped quote, not the end of the field
+        i++;
+      } else {
+        quoted = false;
+      }
+      continue;
+    }
+
+    if (char === '"') quoted = true;
+    else if (char === ",") endField();
+    else if (char === "\n") endRow();
+    else if (char === "\r") {
+      if (text[i + 1] === "\n") i++;
+      endRow();
+    } else field += char;
+  }
+
+  // A file that does not end in a newline still has a last record.
+  if (field || row.length > 0) endRow();
+  return rows;
+}
+
 function extractCsv(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => line.split(",").join(" | "))
+  return parseCsv(text)
+    .filter((row) => row.some((cell) => cell.trim() !== ""))
+    .map((row) =>
+      // A line break inside a cell is kept as a space: chunking treats a
+      // newline as a boundary between records, and a cell that spanned lines
+      // would be split away from the row it belongs to.
+      row.map((cell) => cell.replace(/\s+/g, " ").trim()).join(" | ")
+    )
     .join("\n");
 }
 
