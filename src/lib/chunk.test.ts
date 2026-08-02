@@ -27,10 +27,38 @@ test("chunkText prepends the previous chunk's overlap tail", () => {
   const text = [paragraph, paragraph, paragraph].join("\n\n");
   const chunks = chunkText(text, { chunkSize: 300, overlap: 20 });
   assert.ok(chunks.length > 1, "expected more than one chunk for this assertion to be meaningful");
-  // Every chunk after the first should start with a slice of the previous
-  // chunk's tail (before overlap was prepended), i.e. share a prefix with it.
+  // Every chunk after the first opens with the previous chunk's last 20
+  // characters, as they stood before any overlap was prepended to it.
   for (let i = 1; i < chunks.length; i++) {
-    assert.ok(chunks[i].length > 0);
+    const previousBody = i === 1 ? chunks[0] : chunks[i - 1].slice(21);
+    assert.equal(chunks[i].slice(0, 20), previousBody.slice(-20));
+  }
+});
+
+test("chunkText applies the overlap once, including on hard-sliced text", () => {
+  // A sentence too long to break on any natural boundary takes the
+  // hard-slice path. That loop used to stride by (chunkSize - overlap), so
+  // each slice already repeated its predecessor's tail and the pass at the
+  // end prepended it again - two copies of the overlap on this path and one
+  // everywhere else.
+  const chunkSize = 300;
+  const overlap = 50;
+  const text = "x".repeat(2000);
+  const chunks = chunkText(text, { chunkSize, overlap });
+
+  assert.ok(chunks.length > 1);
+
+  // Strip the prepended tail back off each chunk. What remains is that
+  // chunk's own body, and the bodies must tile the source exactly once - a
+  // stride that also subtracted the overlap made them tile it with gaps
+  // closed by duplicated text, so they came to more than the input.
+  const bodies = chunks.map((chunk, i) =>
+    i === 0 ? chunk : chunk.slice(overlap + 1)
+  );
+  assert.equal(bodies.join(""), text);
+
+  for (const chunk of chunks) {
+    assert.ok(chunk.length <= chunkSize + overlap + 1);
   }
 });
 
