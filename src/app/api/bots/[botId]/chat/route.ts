@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildRagStream } from "@/lib/chat";
+import { BotNotFoundError, buildRagStream } from "@/lib/chat";
 import { optionalString, readJsonObject } from "@/lib/http";
 import type { ChatMessage } from "@/lib/types";
 
@@ -56,6 +56,9 @@ export async function POST(
       },
     });
   } catch (err) {
+    if (err instanceof BotNotFoundError) {
+      return NextResponse.json({ error: "Bot not found" }, { status: 404 });
+    }
     const message = err instanceof Error ? err.message : "Chat failed";
     return NextResponse.json({ error: message }, { status: 500 });
   }

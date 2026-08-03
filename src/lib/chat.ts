@@ -40,6 +40,21 @@ export function splitSourcesPrefix(raw: string): {
   }
 }
 
+/**
+ * Thrown when the requested bot does not exist.
+ *
+ * A distinct type so route handlers can answer 404 for it: every failure out
+ * of buildRagStream used to be reported as a 500, which told a caller with a
+ * stale or mistyped bot id that the server was broken rather than that the
+ * bot was gone.
+ */
+export class BotNotFoundError extends Error {
+  constructor(botId: string) {
+    super(`Bot not found: ${botId}`);
+    this.name = "BotNotFoundError";
+  }
+}
+
 export async function buildRagStream(params: {
   botId: string;
   question: string;
@@ -50,7 +65,7 @@ export async function buildRagStream(params: {
   const bot = db.prepare(`SELECT * FROM bots WHERE id = ?`).get(botId) as
     | Bot
     | undefined;
-  if (!bot) throw new Error("Bot not found");
+  if (!bot) throw new BotNotFoundError(botId);
 
   const queryEmbedding = await embedText(question, "RETRIEVAL_QUERY");
   const topChunks = vectorStore.search(botId, queryEmbedding, 5);

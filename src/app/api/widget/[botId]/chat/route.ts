@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildRagStream } from "@/lib/chat";
+import { BotNotFoundError, buildRagStream } from "@/lib/chat";
 import type { ChatMessage } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -87,9 +87,20 @@ export async function POST(
       },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Chat failed";
+    if (err instanceof BotNotFoundError) {
+      return NextResponse.json(
+        { error: "Bot not found" },
+        { status: 404, headers: CORS_HEADERS }
+      );
+    }
+    // This endpoint is CORS-open to *, so the caller is anyone who embedded
+    // the widget - or anyone at all. Internal failure text belongs in the
+    // server log, not in the response: the message here is whatever threw,
+    // and "GEMINI_API_KEY is not set. Add it to .env.local" is a sentence
+    // about the server's own configuration.
+    console.error("widget chat failed", err);
     return NextResponse.json(
-      { error: message },
+      { error: "Chat failed" },
       { status: 500, headers: CORS_HEADERS }
     );
   }
