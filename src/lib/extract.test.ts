@@ -59,6 +59,43 @@ test("extractText renders CSV rows as pipe-separated lines", async () => {
   assert.equal(text, "name | role\nada | eng");
 });
 
+test("extractText keeps a quoted CSV field containing a comma in one column", async () => {
+  // Splitting on "," made this three columns and put a pipe inside the name.
+  const text = await extractText(
+    Buffer.from('name,role\n"Smith, John",eng\n', "utf-8"),
+    "people.csv",
+    "text/csv"
+  );
+  assert.equal(text, "name | role\nSmith, John | eng");
+});
+
+test("extractText keeps a quoted CSV field containing a newline in one row", async () => {
+  const text = await extractText(
+    Buffer.from('note,author\n"line one\nline two",ada\n', "utf-8"),
+    "notes.csv",
+    "text/csv"
+  );
+  assert.equal(text, "note | author\nline one\nline two | ada");
+});
+
+test("extractText unescapes doubled quotes in a CSV field", async () => {
+  const text = await extractText(
+    Buffer.from('quote\n"she said ""hi"""\n', "utf-8"),
+    "quotes.csv",
+    "text/csv"
+  );
+  assert.equal(text, 'quote\nshe said "hi"');
+});
+
+test("extractText handles CRLF rows and a missing trailing newline", async () => {
+  const text = await extractText(
+    Buffer.from("a,b\r\nc,d", "utf-8"),
+    "crlf.csv",
+    "text/csv"
+  );
+  assert.equal(text, "a | b\nc | d");
+});
+
 test("extractText pretty-prints JSON and falls back to raw text when invalid", async () => {
   const valid = await extractText(Buffer.from('{"a":1}', "utf-8"), "d.json", "application/json");
   assert.equal(valid, '{\n  "a": 1\n}');

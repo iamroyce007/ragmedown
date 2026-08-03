@@ -48,11 +48,70 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+/**
+ * Split CSV into rows of fields, following RFC 4180 quoting.
+ *
+ * Splitting on "," and then on newlines could not do this: a quoted field is
+ * allowed to contain both. `"Smith, John",eng` came out as three columns, and
+ * a field with an embedded newline broke one record across two lines - so the
+ * indexed text disagreed with the document for exactly the rows that carry
+ * prose, which are the ones worth retrieving.
+ *
+ * A doubled "" inside a quoted field is the escape for one literal quote. The
+ * delimiting quotes themselves are dropped; they are the file's syntax, not
+ * part of the value being indexed.
+ */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (quoted) {
+      if (char !== '"') {
+        field += char;
+      } else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        quoted = false;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      quoted = true;
+    } else if (char === ",") {
+      row.push(field);
+      field = "";
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[i + 1] === "\n") i++; // CRLF is one break
+      row.push(field);
+      field = "";
+      rows.push(row);
+      row = [];
+    } else {
+      field += char;
+    }
+  }
+
+  // Anything still buffered is a final record with no trailing newline. A file
+  // that ended on a row terminator leaves nothing behind and adds no row.
+  if (field !== "" || quoted || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows;
+}
+
 function extractCsv(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => line.split(",").join(" | "))
+  return parseCsv(text)
+    .filter((row) => row.some((field) => field.trim() !== ""))
+    .map((row) => row.join(" | "))
     .join("\n");
 }
 
